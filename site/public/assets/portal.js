@@ -1,0 +1,1 @@
+document.querySelector('#logout').addEventListener('click',async event=>{event.target.disabled=true;try{const response=await fetch('/.netlify/functions/logout',{method:'POST',credentials:'same-origin'});if(!response.ok)throw Error('logout');location.replace('/login.html');}catch{event.target.disabled=false;event.target.textContent='Reintentar cierre de sesión';}});

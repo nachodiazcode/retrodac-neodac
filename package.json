@@ -1,0 +1,1 @@
+{"name":"retrodac-neodac","version":"0.11.0","private":true,"type":"module","scripts":{"build":"node site/build.mjs","test":"node --test site/tests/*.test.mjs"},"engines":{"node":">=22"}}

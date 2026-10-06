@@ -1,0 +1,9 @@
+.DS_Store
+node_modules/
+.netlify/
+.env
+.env.*
+!.env.example
+site/public/downloads/*.zip
+native/build*/
+*.app/
