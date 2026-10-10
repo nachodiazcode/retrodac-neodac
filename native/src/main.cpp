@@ -8,6 +8,7 @@
 #include <QIcon>
 #include <QElapsedTimer>
 #include "probe.h"
+#include "spectral_dialog.h"
 #include "meter.h"
 #include <QTextStream>
 #include <QLineEdit>
@@ -44,7 +45,7 @@
 int main(int argc, char** argv) {
     QApplication app(argc,argv);
     QApplication::setApplicationName("RetroDAC");
-    DropWindow window; window.setWindowTitle("RetroDAC · 0.12"); window.resize(760,910);
+    DropWindow window; window.setWindowTitle("RetroDAC · 0.13"); window.resize(760,910);
     const QString modernStyle=QString::fromUtf8(R"(
         QWidget{background:#11181c;color:#edf2ed;font-family:Arial;font-size:13px;}
         QLabel#brand{font-size:26px;font-weight:bold;color:#a9f5c2;}
@@ -74,7 +75,7 @@ int main(int argc, char** argv) {
     auto* layout=new QVBoxLayout(content); layout->setContentsMargins(24,20,24,20); layout->setSpacing(10);
     auto* heading=new QHBoxLayout;
     auto* brand=new QLabel("RetroDAC"); brand->setObjectName("brand"); heading->addWidget(brand); heading->addStretch();
-    auto* badge=new QLabel("LOCAL AUDIO  /  0.12"); badge->setObjectName("subtitle"); heading->addWidget(badge); layout->addLayout(heading);
+    auto* badge=new QLabel("LOCAL AUDIO  /  0.13"); badge->setObjectName("subtitle"); heading->addWidget(badge); layout->addLayout(heading);
     auto* themeRow=new QHBoxLayout; themeRow->addWidget(new QLabel("Tema"));
     auto* themes=new QComboBox; themes->addItems({"Menta · original","Winamp clásico","Ámbar · estudio","Claro · plata","NeoDAC · colores del álbum"}); themeRow->addWidget(themes,1); layout->addLayout(themeRow);
     auto* subtitle=new QLabel("Dale espacio a tu música."); subtitle->setObjectName("subtitle"); layout->addWidget(subtitle);
@@ -171,6 +172,11 @@ int main(int argc, char** argv) {
     int currentTrack=-1;
     auto* outputRow=new QHBoxLayout; auto* outputLabel=new QLabel("Salida"); auto* outputs=new QComboBox;
     outputRow->addWidget(outputLabel); outputRow->addWidget(outputs,1); layout->addLayout(outputRow);
+    auto* analyze=new QPushButton("Analizar fuente · espectrograma"); analyze->setEnabled(false);
+    analyze->setToolTip("Lee el códec y busca cortes espectrales. No certifica la procedencia sin pérdida."); layout->addWidget(analyze);
+    QObject::connect(analyze,&QPushButton::clicked,[&] {
+        if(currentTrack>=0 && currentTrack<playlist->count()) showSpectralAnalysis(&window,playlist->item(currentTrack)->data(Qt::UserRole).toString());
+    });
     auto* details=new QPushButton("Mostrar diagnóstico y ajustes"); details->setCheckable(true); layout->addWidget(details);
     auto* autoRate=new QCheckBox("Ajustar frecuencia de la salida al archivo (macOS)"); autoRate->hide();
     autoRate->setToolTip("Puede afectar otras apps que usan esta salida. Intenta restaurar la frecuencia al detener.");
@@ -277,7 +283,7 @@ int main(int argc, char** argv) {
         updateDiagnostics(); const auto path=QFileDialog::getSaveFileName(&window,"Guardar diagnóstico", "RetroDAC-diagnostico.txt","Texto (*.txt)");
         if(path.isEmpty()) return; QFile file(path);
         if(!file.open(QIODevice::WriteOnly|QIODevice::Text)) { QMessageBox::warning(&window,"Diagnóstico",file.errorString()); return; }
-        QTextStream stream(&file); stream<<"RetroDAC 0.12\n"<<diagnostics->text()<<"\n";
+        QTextStream stream(&file); stream<<"RetroDAC 0.13\n"<<diagnostics->text()<<"\n";
     });
     updateDiagnostics();
     quint64 transportGeneration=0;
@@ -285,6 +291,7 @@ int main(int argc, char** argv) {
     auto loadTrack=[&](const QString& path) -> bool {
         halt(); nativeMode=false; positionBase=0; compressed=false; wave=Wave{}; media.setSource(QUrl{}); play->setEnabled(false);
         seek->setEnabled(false); seek->setValue(0);
+        analyze->setEnabled(true);
         currentInfo=readTrackInfo(path); title=currentInfo.title;
         cover->clear(); if(currentInfo.cover.isNull()) cover->setText("♪"); else cover->setPixmap(QPixmap::fromImage(currentInfo.cover).scaled(112,112,Qt::KeepAspectRatio,Qt::SmoothTransformation));
         display->setToolTip(currentInfo.albumFromFolder?"Álbum tomado del nombre de la carpeta; el archivo no incluye etiqueta de álbum":"Álbum leído de las etiquetas del archivo");
@@ -348,7 +355,7 @@ int main(int argc, char** argv) {
         addTracks(QFileDialog::getOpenFileNames(&window,"Añadir canciones",{},"Audio (*.mp3 *.flac *.wav);;Todos los archivos (*)"));
     });
     QObject::connect(playlist,&QListWidget::itemDoubleClicked,[&](QListWidgetItem* item) { activate(playlist->row(item),true); });
-    auto resetEmpty=[&] {
+    auto resetEmpty=[&] { analyze->setEnabled(false);
         halt(); media.setSource(QUrl{}); wave=Wave{}; currentTrack=-1; title.clear(); sourceKind="Sin canción";
         nativeMode=false; positionBase=0; probe.open(QString{}); play->setEnabled(false); seek->setEnabled(false); seek->setValue(0);
         currentInfo=TrackInfo{}; cover->clear(); cover->setText("♪"); credits->setText("Artista, álbum y compositor cuando el archivo incluya etiquetas"); applyTheme(themes->currentIndex());
@@ -554,6 +561,10 @@ int main(int argc, char** argv) {
         qInfo()<<"Multiple removal, active track preservation, clear, re-add and themes verified";
         QTimer::singleShot(0,&window,[&] { app.exit(0); });
     }
+    if(app.arguments().contains("--render-analysis")) {
+        const int index=app.arguments().indexOf("--render-analysis"); if(app.arguments().size()<index+3) return 2;
+        QTimer::singleShot(0,&window,[&,index]{showSpectralAnalysis(&window,app.arguments().at(index+1),app.arguments().at(index+2));});
+    }
     if(app.arguments().contains("--render-preview")) {
         const int index=app.arguments().indexOf("--render-preview");
         if(app.arguments().size()<index+3) return 2;
@@ -565,7 +576,7 @@ int main(int argc, char** argv) {
             const bool saved=window.grab().save(app.arguments().at(index+2)); app.exit(saved?0:1);
         });
     }
-    const bool testRun=app.arguments().contains("--smoke-catalog") || app.arguments().contains("--smoke-library") || app.arguments().contains("--smoke-controls") || app.arguments().contains("--render-preview") || app.arguments().contains("--smoke-playlist");
+    const bool testRun=app.arguments().contains("--render-analysis") || app.arguments().contains("--smoke-catalog") || app.arguments().contains("--smoke-library") || app.arguments().contains("--smoke-controls") || app.arguments().contains("--render-preview") || app.arguments().contains("--smoke-playlist");
     if(!testRun) addTracks(settings.value("playlist").toStringList());
     auto* shortcut=new QShortcut(QKeySequence(Qt::Key_Space),playlist);
     shortcut->setContext(Qt::WidgetWithChildrenShortcut);

@@ -17,7 +17,7 @@ Configurar en Netlify `AUTH_USERNAME`, `AUTH_PASSWORD_SALT` (hex), `AUTH_PASSWOR
 Para publicar desde una copia nueva del repo, descargar primero el instalador de la release privada:
 
 ```sh
-gh release download v0.12 --repo nachodiazcode/retrodac-neodac --pattern 'RetroDAC-NeoDAC-0.12.zip' --dir site/public/downloads
+gh release download v0.13 --repo nachodiazcode/retrodac-neodac --pattern 'RetroDAC-NeoDAC-0.13.zip' --dir site/public/downloads
 npm test
 npm run build
 netlify link --id ccc80aa2-904b-473a-a68e-f9f709db0d51
@@ -35,3 +35,15 @@ El software no certifica salida bit-perfect ni superioridad frente a otros repro
 ## 0.12: importar carpetas
 
 Arrastra una carpeta sobre el reproductor para importar MP3, FLAC y WAV de sus subcarpetas. Se abre la vista de álbumes y, si hay un solo álbum, queda seleccionado. Las etiquetas tienen prioridad; sin etiqueta se utiliza el nombre de la carpeta. Carpetas Disc 1/CD 1 usan el nombre y la portada del directorio padre. Se admiten cover, folder y front en JPG/PNG sin distinguir mayúsculas; la portada incrustada tiene prioridad. Los archivos se ordenan naturalmente y los enlaces simbólicos no se recorren.
+
+## 0.13: análisis de fuente
+
+Carga una canción y pulsa **Analizar fuente · espectrograma**. Lee el códec real mediante Core Audio (no la extensión), representa un espectrograma por segmentos y detecta cortes bruscos persistentes. El informe muestra formato original, frecuencia, bits cuando están disponibles, canales, duración, cantidad muestreada y evidencia. Permite guardar texto y PNG; cerrar cancela el trabajo. Se ejecuta en un hilo separado, sin alterar la reproducción ni escribir en los archivos musicales.
+
+**Límite:** un FLAC puede guardar sin pérdida una fuente que ya era MP3. Un corte también puede venir del máster. La presencia de frecuencias altas tampoco garantiza una fuente original. Los resultados son indicios de ancho de banda, no certificados, porcentajes de calidad ni verificación de integridad FLAC/MD5.
+
+Método: hasta 160 segmentos repartidos, FFT 8192, ventana Hann, potencia de cada canal calculada por separado y promediada. Ventanas activas RMS > −60 dBFS. Busca cortes entre 12 y 20,5 kHz (limitados por Nyquist), caída local ≥25 dB y persistencia ≥70 % de ventanas activas. No analiza la historia de fuentes de baja frecuencia de muestreo o señales insuficientes.
+
+Pruebas reproducibles en macOS: genera señales sintéticas con `python native/tests/spectral_fixtures.py /tmp/retrodac-fixtures` (NumPy, flac y lame). Configura CMake con `-DSPECTRAL_FIXTURES=/tmp/retrodac-fixtures`; ejecuta CTest. Incluye banda completa, filtrado, MP3 convertido a FLAC, MP3 renombrado, contrafase, silencio, señal débil, audio corto, cancelación, error de lectura y hashes que verifican que el audio no se modifica.
+
+Referencias: [FLAC FAQ](https://www.xiph.org/flac/faq.html), [FFT y espectro](https://manual.audacityteam.org/man/plot_spectrum.html).
