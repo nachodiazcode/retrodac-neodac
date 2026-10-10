@@ -30,6 +30,10 @@ int main(int argc,char** argv) {
  }
  const QString plain=folder+"/plain.wav"; QFile::remove(plain); QFile::copy(QString::fromLocal8Bit(argv[1]),plain); cover.save(folder+"/folder.jpg");
  const auto fallback=readTrackInfo(plain); if(fallback.cover.isNull() || fallback.coverSource!="Carátula de la carpeta") return 8;
+ const QString albumFolder=folder+"/Folder Album"; QDir().mkpath(albumFolder+"/Disc 1");
+ const QString track=albumFolder+"/Disc 1/01.wav"; QFile::remove(track); QFile::copy(QString::fromLocal8Bit(argv[1]),track); cover.save(albumFolder+"/Folder.JPG");
+ const auto inferred=readTrackInfo(track); if(inferred.album!="Folder Album" || !inferred.albumFromFolder || inferred.cover.isNull()) return 10;
+ if(readTrackInfo(folder+"/demo.flac").albumFromFolder) return 11;
  if(!readTrackInfo(folder+"/missing.flac").cover.isNull()) return 9;
  std::cout<<"WAV/FLAC/MP3 tags, embedded covers, folder cover, Unicode, palette and read-only integrity verified\n";
 }

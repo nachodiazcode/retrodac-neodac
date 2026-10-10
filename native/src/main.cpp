@@ -44,7 +44,7 @@
 int main(int argc, char** argv) {
     QApplication app(argc,argv);
     QApplication::setApplicationName("RetroDAC");
-    DropWindow window; window.setWindowTitle("RetroDAC · 0.11"); window.resize(760,910);
+    DropWindow window; window.setWindowTitle("RetroDAC · 0.12"); window.resize(760,910);
     const QString modernStyle=QString::fromUtf8(R"(
         QWidget{background:#11181c;color:#edf2ed;font-family:Arial;font-size:13px;}
         QLabel#brand{font-size:26px;font-weight:bold;color:#a9f5c2;}
@@ -74,7 +74,7 @@ int main(int argc, char** argv) {
     auto* layout=new QVBoxLayout(content); layout->setContentsMargins(24,20,24,20); layout->setSpacing(10);
     auto* heading=new QHBoxLayout;
     auto* brand=new QLabel("RetroDAC"); brand->setObjectName("brand"); heading->addWidget(brand); heading->addStretch();
-    auto* badge=new QLabel("LOCAL AUDIO  /  0.11"); badge->setObjectName("subtitle"); heading->addWidget(badge); layout->addLayout(heading);
+    auto* badge=new QLabel("LOCAL AUDIO  /  0.12"); badge->setObjectName("subtitle"); heading->addWidget(badge); layout->addLayout(heading);
     auto* themeRow=new QHBoxLayout; themeRow->addWidget(new QLabel("Tema"));
     auto* themes=new QComboBox; themes->addItems({"Menta · original","Winamp clásico","Ámbar · estudio","Claro · plata","NeoDAC · colores del álbum"}); themeRow->addWidget(themes,1); layout->addLayout(themeRow);
     auto* subtitle=new QLabel("Dale espacio a tu música."); subtitle->setObjectName("subtitle"); layout->addWidget(subtitle);
@@ -167,7 +167,7 @@ int main(int argc, char** argv) {
     QObject::connect(groupValue,qOverload<int>(&QComboBox::currentIndexChanged),[&](int){applyFilter();});
     QObject::connect(groupBy,qOverload<int>(&QComboBox::currentIndexChanged),[&](int){groupValue->setCurrentIndex(0); refreshLibrary();});
     QObject::connect(albumShelf,&QListWidget::itemClicked,[&](QListWidgetItem* item){groupValue->setCurrentIndex(groupValue->findData(item->data(Qt::UserRole)));});
-    auto* hint=new QLabel("Arrastra varios archivos · ⌘/Ctrl o Shift para seleccionar · Suprimir para quitar"); hint->setObjectName("subtitle"); hint->setWordWrap(true); layout->addWidget(hint);
+    auto* hint=new QLabel("Arrastra archivos o carpetas · ⌘/Ctrl o Shift para seleccionar · Suprimir para quitar"); hint->setObjectName("subtitle"); hint->setWordWrap(true); layout->addWidget(hint);
     int currentTrack=-1;
     auto* outputRow=new QHBoxLayout; auto* outputLabel=new QLabel("Salida"); auto* outputs=new QComboBox;
     outputRow->addWidget(outputLabel); outputRow->addWidget(outputs,1); layout->addLayout(outputRow);
@@ -277,7 +277,7 @@ int main(int argc, char** argv) {
         updateDiagnostics(); const auto path=QFileDialog::getSaveFileName(&window,"Guardar diagnóstico", "RetroDAC-diagnostico.txt","Texto (*.txt)");
         if(path.isEmpty()) return; QFile file(path);
         if(!file.open(QIODevice::WriteOnly|QIODevice::Text)) { QMessageBox::warning(&window,"Diagnóstico",file.errorString()); return; }
-        QTextStream stream(&file); stream<<"RetroDAC 0.11\n"<<diagnostics->text()<<"\n";
+        QTextStream stream(&file); stream<<"RetroDAC 0.12\n"<<diagnostics->text()<<"\n";
     });
     updateDiagnostics();
     quint64 transportGeneration=0;
@@ -287,6 +287,7 @@ int main(int argc, char** argv) {
         seek->setEnabled(false); seek->setValue(0);
         currentInfo=readTrackInfo(path); title=currentInfo.title;
         cover->clear(); if(currentInfo.cover.isNull()) cover->setText("♪"); else cover->setPixmap(QPixmap::fromImage(currentInfo.cover).scaled(112,112,Qt::KeepAspectRatio,Qt::SmoothTransformation));
+        display->setToolTip(currentInfo.albumFromFolder?"Álbum tomado del nombre de la carpeta; el archivo no incluye etiqueta de álbum":"Álbum leído de las etiquetas del archivo");
         cover->setToolTip(currentInfo.cover.isNull()?"Sin carátula · admite cover.jpg o folder.jpg en la carpeta":currentInfo.coverSource);
         credits->setText((currentInfo.artist.isEmpty()?"Artista sin etiqueta":currentInfo.artist)+" · "+(currentInfo.album.isEmpty()?"Álbum sin etiqueta":currentInfo.album)+"\n"+(currentInfo.composer.isEmpty()?"Compositor sin etiqueta":"Compositor: "+currentInfo.composer));
         applyTheme(themes->currentIndex());
@@ -336,7 +337,13 @@ int main(int argc, char** argv) {
         clearList->setEnabled(playlist->count()>0);
         if(empty && playlist->count()>0) activate(0,false);
     };
-    window.onFiles=addTracks;
+    window.onFiles=[&](const QStringList& paths) {
+        addTracks(paths);
+        groupBy->setCurrentIndex(1); refreshLibrary();
+        QSet<QString> albumKeys; for(const auto& path:paths) albumKeys.insert(catalog.value(QFileInfo(path).absoluteFilePath()).albumKey());
+        search->clear(); groupValue->setCurrentIndex(0);
+        if(albumKeys.size()==1) groupValue->setCurrentIndex(groupValue->findData(*albumKeys.begin()));
+    };
     QObject::connect(open,&QPushButton::clicked,[&] {
         addTracks(QFileDialog::getOpenFileNames(&window,"Añadir canciones",{},"Audio (*.mp3 *.flac *.wav);;Todos los archivos (*)"));
     });

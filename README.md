@@ -17,7 +17,7 @@ Configurar en Netlify `AUTH_USERNAME`, `AUTH_PASSWORD_SALT` (hex), `AUTH_PASSWOR
 Para publicar desde una copia nueva del repo, descargar primero el instalador de la release privada:
 
 ```sh
-gh release download v0.11 --repo nachodiazcode/retrodac-neodac --pattern 'RetroDAC-NeoDAC-0.11.zip' --dir site/public/downloads
+gh release download v0.12 --repo nachodiazcode/retrodac-neodac --pattern 'RetroDAC-NeoDAC-0.12.zip' --dir site/public/downloads
 npm test
 npm run build
 netlify link --id ccc80aa2-904b-473a-a68e-f9f709db0d51
@@ -31,3 +31,7 @@ El instalador no se guarda en Git: está en la release privada y en el deploy pr
 [Netlify Edge Functions](https://docs.netlify.com/build/edge-functions/api/) · [Rate limiting](https://docs.netlify.com/manage/security/secure-access-to-sites/rate-limiting/) · [TagLib](https://taglib.org/api/classTagLib_1_1FileRef.html).
 
 El software no certifica salida bit-perfect ni superioridad frente a otros reproductores. Windows no está validado; Apple Music no está integrado. Las canciones y bibliotecas personales no se suben al sitio.
+
+## 0.12: importar carpetas
+
+Arrastra una carpeta sobre el reproductor para importar MP3, FLAC y WAV de sus subcarpetas. Se abre la vista de álbumes y, si hay un solo álbum, queda seleccionado. Las etiquetas tienen prioridad; sin etiqueta se utiliza el nombre de la carpeta. Carpetas Disc 1/CD 1 usan el nombre y la portada del directorio padre. Se admiten cover, folder y front en JPG/PNG sin distinguir mayúsculas; la portada incrustada tiene prioridad. Los archivos se ordenan naturalmente y los enlaces simbólicos no se recorren.

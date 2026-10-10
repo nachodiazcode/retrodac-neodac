@@ -5,6 +5,7 @@
 struct TrackInfo {
     QString title,artist,album,albumArtist,composer,coverSource;
     QImage cover;
+    bool albumFromFolder=false;
     QString albumKey() const { return albumArtist+QChar(0x1f)+album; }
     QString searchable() const { return title+" "+artist+" "+album+" "+albumArtist+" "+composer; }
 };

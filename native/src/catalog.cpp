@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QDir>
+#include <QRegularExpression>
 #include <QBuffer>
 #include <QImageReader>
 #include <array>
@@ -47,13 +48,21 @@ TrackInfo readTrackInfo(const QString& path,bool artwork,int edge) {
             }
         }
     }
+    const QDir trackDir=QFileInfo(path).absoluteDir(); QDir albumDir=trackDir;
+    const QRegularExpression discPattern("^(?:cd|disc|disk|disco)[ _-]*[0-9]+$",QRegularExpression::CaseInsensitiveOption);
+    const bool discFolder=discPattern.match(trackDir.dirName()).hasMatch(); if(discFolder) albumDir.cdUp();
+    if(result.album.isEmpty()) { result.album=albumDir.dirName(); result.albumFromFolder=!result.album.isEmpty(); }
     if(result.albumArtist.isEmpty()) result.albumArtist=result.artist;
     if(artwork && result.cover.isNull()) {
-        const QDir dir=QFileInfo(path).absoluteDir();
+        QList<QDir> directories{trackDir}; if(discFolder) directories.append(albumDir);
+        for(const auto& dir:directories) {
         for(const auto& name:{"cover.jpg","cover.png","folder.jpg","folder.png","front.jpg","front.png"}) {
-            QFile file(dir.filePath(name)); if(!file.open(QIODevice::ReadOnly) || file.size()>32*1024*1024) continue;
+            QString match; for(const auto& candidate:dir.entryList(QDir::Files,QDir::Name)) if(candidate.compare(name,Qt::CaseInsensitive)==0) {match=candidate;break;}
+            if(match.isEmpty()) continue; QFile file(dir.filePath(match)); if(!file.open(QIODevice::ReadOnly) || file.size()>32*1024*1024) continue;
             result.cover=decodeCover(file.readAll(),edge);
             if(!result.cover.isNull()) { result.coverSource="Carátula de la carpeta"; break; }
+        }
+        if(!result.cover.isNull()) break;
         }
     }
     return result;

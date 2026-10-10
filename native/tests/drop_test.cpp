@@ -21,6 +21,17 @@ int main(int argc,char** argv) {
     QDropEvent drop(QPointF(10,10),Qt::CopyAction,&mime,Qt::LeftButton,Qt::NoModifier);
     QApplication::sendEvent(&window,&drop);
     if(!drop.isAccepted() || received!=expected) return 1;
+    const QString album=directory.filePath("Álbum de prueba"); QDir().mkpath(album+"/Disc 1"); QDir().mkpath(album+"/Disc 2");
+    QStringList albumTracks{album+"/Disc 1/01.wav",album+"/Disc 2/2.FLAC",album+"/Disc 2/10.mp3"};
+    for(const auto& path:albumTracks) {QFile file(path); if(!file.open(QIODevice::WriteOnly)) return 2;}
+    QFile ignored(album+"/cover.jpg"); ignored.open(QIODevice::WriteOnly); ignored.close();
+    QFile::link(album,album+"/Disc 2/loop");
+    if(expandAudioInputs({album,albumTracks[1],album})!=albumTracks) return 3;
+    QMimeData folderMime; folderMime.setUrls({QUrl::fromLocalFile(album),QUrl("https://example.com/album")});
+    QDragEnterEvent folderEnter(QPoint(10,10),Qt::CopyAction,&folderMime,Qt::LeftButton,Qt::NoModifier); QApplication::sendEvent(&window,&folderEnter);
+    QDropEvent folderDrop(QPointF(10,10),Qt::CopyAction,&folderMime,Qt::LeftButton,Qt::NoModifier); QApplication::sendEvent(&window,&folderDrop);
+    if(!folderEnter.isAccepted() || !folderDrop.isAccepted() || received!=albumTracks) return 4;
+    qInfo()<<"Recursive folder drop, natural track order, duplicate inputs and symlink loops verified";
     qInfo()<<"Multiple local audio files accepted in order; unsupported and remote inputs ignored";
     return 0;
 }
