@@ -17,7 +17,7 @@ Configurar en Netlify `AUTH_USERNAME`, `AUTH_PASSWORD_SALT` (hex), `AUTH_PASSWOR
 Para publicar desde una copia nueva del repo, descargar primero el instalador de la release privada:
 
 ```sh
-gh release download v0.14 --repo nachodiazcode/retrodac-neodac --pattern 'RetroDAC-NeoDAC-0.14.zip' --dir site/public/downloads
+gh release download v0.15 --repo nachodiazcode/retrodac-neodac --pattern 'RetroDAC-NeoDAC-0.15.zip' --dir site/public/downloads
 npm test
 npm run build
 netlify link --id ccc80aa2-904b-473a-a68e-f9f709db0d51
@@ -31,6 +31,12 @@ El instalador no se guarda en Git: está en la release privada y en el deploy pr
 [Netlify Edge Functions](https://docs.netlify.com/build/edge-functions/api/) · [Rate limiting](https://docs.netlify.com/manage/security/secure-access-to-sites/rate-limiting/) · [TagLib](https://taglib.org/api/classTagLib_1_1FileRef.html).
 
 El software no certifica salida bit-perfect ni superioridad frente a otros reproductores. Windows no está validado. Apple Music puede autorizarse con MusicKit, pero el catálogo se reproduce dentro de la app de Apple Music: MusicKit no entrega PCM a este motor. Las canciones y bibliotecas personales no se suben al sitio.
+
+## 0.15: búsqueda de carátulas en iTunes
+
+Si un tema no trae carátula integrada ni `cover.jpg`/`folder.jpg`, el botón **Buscar carátula · iTunes** consulta la API pública de iTunes (sin clave) por álbum + artista, muestra los candidatos con miniatura y, al elegir uno, descarga la imagen a 600×600 y la guarda como `cover.jpg` en la carpeta del álbum (o en la carpeta del álbum padre si el tema está en `Disc N`/`CD N`). La portada elegida se aplica al instante y alimenta el tema NeoDAC.
+
+Criterio de carátulas, en orden: (1) imagen incrustada con prioridad *Front Cover*; (2) `cover/folder/front` en JPG/PNG en la carpeta; (3) búsqueda en línea bajo petición. La búsqueda requiere conexión y solo envía el texto de álbum/artista a Apple; la música no se sube. La elección es manual: iTunes devuelve coincidencias y no se garantiza que el primer resultado sea el correcto. No descarga carátulas automáticamente en segundo plano.
 
 ## 0.14: ALAC, 24 bits, salida exclusiva y ajuste de ventana
 

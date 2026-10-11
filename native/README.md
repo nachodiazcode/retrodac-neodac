@@ -153,6 +153,13 @@ Fuentes del lector: https://taglib.org/api/classTagLib_1_1FileRef.html. TagLib 2
 
 Verificación del ZIP 0.11 descomprimido: interfaz nativa macOS, agrupación y filtros, portada, NeoDAC, controles de reproducción; auditoría de dependencias sin Homebrew externo y firma ad hoc verificada. Windows todavía pendiente de compilación.
 
+## Versión 0.15: búsqueda de carátulas en iTunes
+
+- **Fuente de carátulas** (`readTrackInfo` en `catalog.cpp`): primero la imagen incrustada (PICTURE, prioridad *Front Cover*), luego `cover/folder/front` JPG/PNG en la carpeta del tema y del álbum (padre si es `Disc N`/`CD N`).
+- **Búsqueda en línea** (`main.cpp`): el botón «Buscar carátula · iTunes» consulta `https://itunes.apple.com/search?entity=album` por álbum + artista mediante `QNetworkAccessManager`, muestra hasta 8 candidatos con miniatura y, al elegir, descarga la imagen a 600×600 (sustituyendo `100x100bb` por `600x600bb`) y la escribe como `cover.jpg` en la carpeta del álbum. Actualiza la portada en vivo, la caché de iconos de álbum y el tema NeoDAC.
+- **Prueba sin GUI:** `--search-cover "álbum artista"` imprime los candidatos encontrados (título | artista | año | URL 600×600) y sale. Sirve para verificar TLS y el parseo de la API.
+- Sin clave de API. Solo se envía el texto de álbum/artista a Apple; la música no sale del equipo. La carátula se guarda junto a la música si la carpeta tiene permiso de escritura.
+
 ## Versión 0.14: ALAC, 24 bits, salida exclusiva y MusicKit
 
 - **ALAC (`.m4a`/`.alac`):** admitido en el selector y el arrastre; el motor nativo `ExtAudioFile` lo decodifica de forma incremental. `native_test archivo.wav archivo.m4a archivo.flac` verifica igualdad exacta de las muestras ALAC frente al mismo PCM16.

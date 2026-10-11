@@ -46,12 +46,62 @@
 #include <QFile>
 #include <QDir>
 #include <QMessageBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QEventLoop>
+#include <QUrlQuery>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QRegularExpression>
 #include <memory>
 #include <limits>
+static QDir albumFolderFor(const QString& path) {
+    QDir dir=QFileInfo(path).absoluteDir();
+    const QRegularExpression disc("^(?:cd|disc|disk|disco)[ _-]*[0-9]+$",QRegularExpression::CaseInsensitiveOption);
+    if(disc.match(dir.dirName()).hasMatch()) dir.cdUp();
+    return dir;
+}
+static QByteArray httpGet(QNetworkAccessManager& manager,const QUrl& url,int timeoutMs=8000) {
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::UserAgentHeader,"RetroDAC/0.15 (macOS)");
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::NoLessSafeRedirectPolicy);
+    QNetworkReply* reply=manager.get(request);
+    QEventLoop loop; QTimer timer; timer.setSingleShot(true);
+    QObject::connect(reply,&QNetworkReply::finished,&loop,&QEventLoop::quit);
+    QObject::connect(&timer,&QTimer::timeout,&loop,&QEventLoop::quit);
+    timer.start(timeoutMs); loop.exec();
+    QByteArray data;
+    if(reply->isFinished() && reply->error()==QNetworkReply::NoError) data=reply->readAll();
+    if(!reply->isFinished()) reply->abort();
+    reply->deleteLater();
+    return data;
+}
+struct CoverCandidate { QString collection,artist,artwork,date; };
+static QString hiResArtwork(const QString& url,int size) { return QString(url).replace("100x100bb",QString("%1x%1bb").arg(size)); }
+static QVector<CoverCandidate> searchItunesCovers(QNetworkAccessManager& manager,const QString& term) {
+    if(term.trimmed().isEmpty()) return {};
+    QUrl url("https://itunes.apple.com/search"); QUrlQuery query;
+    query.addQueryItem("term",term.trimmed()); query.addQueryItem("entity","album"); query.addQueryItem("limit","8"); query.addQueryItem("country","US");
+    url.setQuery(query);
+    const auto data=httpGet(manager,url);
+    QJsonParseError error; const auto document=QJsonDocument::fromJson(data,&error);
+    if(error.error!=QJsonParseError::NoError || !document.isObject()) return {};
+    QVector<CoverCandidate> results;
+    for(const auto& value:document.object().value("results").toArray()) {
+        const auto object=value.toObject(); const QString artwork=object.value("artworkUrl100").toString();
+        if(artwork.isEmpty()) continue;
+        results.append({object.value("collectionName").toString(),object.value("artistName").toString(),artwork,object.value("releaseDate").toString().left(4)});
+    }
+    return results;
+}
 int main(int argc, char** argv) {
     QApplication app(argc,argv);
     QApplication::setApplicationName("RetroDAC");
-    DropWindow window; window.setWindowTitle("RetroDAC · 0.14"); window.resize(760,910);
+    DropWindow window; window.setWindowTitle("RetroDAC · 0.15"); window.resize(760,910);
     const QString modernStyle=QString::fromUtf8(R"(
         QWidget{background:#11181c;color:#edf2ed;font-family:Arial;font-size:13px;}
         QLabel#brand{font-size:26px;font-weight:bold;color:#a9f5c2;}
@@ -81,7 +131,7 @@ int main(int argc, char** argv) {
     auto* layout=new QVBoxLayout(content); layout->setContentsMargins(24,20,24,20); layout->setSpacing(10);
     auto* heading=new QHBoxLayout;
     auto* brand=new QLabel("RetroDAC"); brand->setObjectName("brand"); heading->addWidget(brand); heading->addStretch();
-    auto* badge=new QLabel("LOCAL AUDIO  /  0.14"); badge->setObjectName("subtitle"); heading->addWidget(badge); layout->addLayout(heading);
+    auto* badge=new QLabel("LOCAL AUDIO  /  0.15"); badge->setObjectName("subtitle"); heading->addWidget(badge); layout->addLayout(heading);
     auto* themeRow=new QHBoxLayout; themeRow->addWidget(new QLabel("Tema"));
     auto* themes=new QComboBox; themes->addItems({"Menta · original","Winamp clásico","Ámbar · estudio","Claro · plata","NeoDAC · colores del álbum"}); themeRow->addWidget(themes,1); layout->addLayout(themeRow);
     auto* subtitle=new QLabel("Dale espacio a tu música."); subtitle->setObjectName("subtitle"); layout->addWidget(subtitle);
@@ -183,6 +233,9 @@ int main(int argc, char** argv) {
     QObject::connect(analyze,&QPushButton::clicked,[&] {
         if(currentTrack>=0 && currentTrack<playlist->count()) showSpectralAnalysis(&window,playlist->item(currentTrack)->data(Qt::UserRole).toString());
     });
+    QNetworkAccessManager network;
+    auto* findCover=new QPushButton("Buscar carátula · iTunes"); findCover->setEnabled(false);
+    findCover->setToolTip("Busca la carátula en iTunes por álbum y artista y la guarda como cover.jpg en la carpeta del álbum."); layout->addWidget(findCover);
 #ifdef __APPLE__
     auto* appleMusic=new QPushButton("Apple Music · MusicKit"); layout->addWidget(appleMusic);
     appleMusic->setToolTip("Solicita autorización de MusicKit. MusicKit no entrega PCM del catálogo a este motor.");
@@ -287,6 +340,47 @@ int main(int argc, char** argv) {
         subtitle->setText(index==1?"CLASSIC SKIN · RETRODAC PLAYER":index==4?(currentInfo.cover.isNull()?"NeoDAC · agrega una carátula para personalizar los colores":"NeoDAC · colores de la carátula"):"Dale espacio a tu música.");
     };
     QObject::connect(themes,qOverload<int>(&QComboBox::currentIndexChanged),applyTheme);
+    QObject::connect(findCover,&QPushButton::clicked,[&] {
+        if(currentTrack<0 || currentTrack>=playlist->count()) return;
+        const QString path=playlist->item(currentTrack)->data(Qt::UserRole).toString();
+        const QString album=currentInfo.album.trimmed();
+        const QString artist=(currentInfo.albumArtist.isEmpty()?currentInfo.artist:currentInfo.albumArtist).trimmed();
+        QString term=(album+" "+artist).trimmed(); if(term.isEmpty()) term=currentInfo.title.trimmed();
+        if(term.isEmpty()) { QMessageBox::information(&window,"Carátula de iTunes","Carga una canción primero."); return; }
+        findCover->setEnabled(false); info->setText("Buscando \""+term+"\" en iTunes…");
+        const auto candidates=searchItunesCovers(network,term);
+        findCover->setEnabled(true);
+        if(candidates.isEmpty()) { info->setText("Sin resultados en iTunes para «"+term+"»"); QMessageBox::information(&window,"Carátula de iTunes","No se encontraron carátulas para «"+term+"»."); return; }
+        QDialog dialog(&window); dialog.setWindowTitle("Elegir carátula · iTunes"); dialog.setMinimumWidth(440);
+        auto* dialogLayout=new QVBoxLayout(&dialog);
+        auto* dialogHeading=new QLabel(QString("Resultados para «%1»").arg(term)); dialogHeading->setObjectName("subtitle"); dialogHeading->setWordWrap(true); dialogLayout->addWidget(dialogHeading);
+        auto* results=new QListWidget(&dialog); results->setViewMode(QListView::IconMode); results->setFlow(QListView::TopToBottom); results->setIconSize(QSize(96,96)); results->setGridSize(QSize(420,116)); results->setWordWrap(true); results->setSpacing(6);
+        for(const auto& candidate:candidates) {
+            QPixmap thumb(96,96); thumb.fill(QColor("#273b3c"));
+            const auto image=QImage::fromData(httpGet(network,QUrl(candidate.artwork),5000));
+            if(!image.isNull()) thumb=QPixmap::fromImage(image).scaled(96,96,Qt::KeepAspectRatio,Qt::SmoothTransformation);
+            auto* item=new QListWidgetItem(QIcon(thumb),QString("%1\n%2%3").arg(candidate.collection.isEmpty()?"Álbum sin nombre":candidate.collection,candidate.artist,candidate.date.isEmpty()?QString{}:" · "+candidate.date));
+            item->setData(Qt::UserRole,hiResArtwork(candidate.artwork,600)); results->addItem(item);
+        }
+        if(results->count()>0) results->setCurrentRow(0);
+        dialogLayout->addWidget(results,1);
+        auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog); dialogLayout->addWidget(buttons);
+        QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+        QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        if(dialog.exec()!=QDialog::Accepted || !results->currentItem()) { info->setText("Selección de carátula cancelada"); return; }
+        const QByteArray artwork=httpGet(network,QUrl(results->currentItem()->data(Qt::UserRole).toString()),15000);
+        QImage image; image.loadFromData(artwork);
+        if(image.isNull()) { QMessageBox::warning(&window,"Carátula de iTunes","No se pudo descargar la imagen."); return; }
+        const QDir folder=albumFolderFor(path); const QString target=folder.filePath("cover.jpg");
+        QFile output(target);
+        if(!output.open(QIODevice::WriteOnly)) { QMessageBox::warning(&window,"Carátula de iTunes","No se pudo escribir en la carpeta del álbum:\n"+folder.path()+"\n"+output.errorString()); return; }
+        output.write(artwork); output.close();
+        currentInfo.cover=image.scaled(600,600,Qt::KeepAspectRatio,Qt::SmoothTransformation);
+        currentInfo.coverSource="Carátula de iTunes · cover.jpg";
+        cover->setPixmap(QPixmap::fromImage(currentInfo.cover).scaled(112,112,Qt::KeepAspectRatio,Qt::SmoothTransformation)); cover->setToolTip(currentInfo.coverSource);
+        albumIcons.remove(currentInfo.albumKey()); refreshLibrary(); applyTheme(themes->currentIndex());
+        info->setText("Carátula guardada como cover.jpg en la carpeta del álbum");
+    });
     int themeIndex=std::clamp(settings.value("theme",0).toInt(),0,4);
     const int themeArg=app.arguments().indexOf("--theme");
     if(themeArg>=0 && themeArg+1<app.arguments().size()) themeIndex=std::clamp(app.arguments().at(themeArg+1).toInt(),0,4);
@@ -313,7 +407,7 @@ int main(int argc, char** argv) {
         updateDiagnostics(); const auto path=QFileDialog::getSaveFileName(&window,"Guardar diagnóstico", "RetroDAC-diagnostico.txt","Texto (*.txt)");
         if(path.isEmpty()) return; QFile file(path);
         if(!file.open(QIODevice::WriteOnly|QIODevice::Text)) { QMessageBox::warning(&window,"Diagnóstico",file.errorString()); return; }
-        QTextStream stream(&file); stream<<"RetroDAC 0.14\n"<<diagnostics->text()<<"\n";
+        QTextStream stream(&file); stream<<"RetroDAC 0.15\n"<<diagnostics->text()<<"\n";
     });
     updateDiagnostics();
     quint64 transportGeneration=0;
@@ -321,7 +415,7 @@ int main(int argc, char** argv) {
     auto loadTrack=[&](const QString& path) -> bool {
         halt(); nativeMode=false; positionBase=0; compressed=false; wave=Wave{}; media.setSource(QUrl{}); play->setEnabled(false);
         seek->setEnabled(false); seek->setValue(0);
-        analyze->setEnabled(true);
+        analyze->setEnabled(true); findCover->setEnabled(true);
         currentInfo=readTrackInfo(path); title=currentInfo.title;
         cover->clear(); if(currentInfo.cover.isNull()) cover->setText("♪"); else cover->setPixmap(QPixmap::fromImage(currentInfo.cover).scaled(112,112,Qt::KeepAspectRatio,Qt::SmoothTransformation));
         display->setToolTip(currentInfo.albumFromFolder?"Álbum tomado del nombre de la carpeta; el archivo no incluye etiqueta de álbum":"Álbum leído de las etiquetas del archivo");
@@ -386,7 +480,7 @@ int main(int argc, char** argv) {
         addTracks(QFileDialog::getOpenFileNames(&window,"Añadir canciones",{},"Audio (*.mp3 *.flac *.wav *.m4a *.alac);;Todos los archivos (*)"));
     });
     QObject::connect(playlist,&QListWidget::itemDoubleClicked,[&](QListWidgetItem* item) { activate(playlist->row(item),true); });
-    auto resetEmpty=[&] { analyze->setEnabled(false);
+    auto resetEmpty=[&] { analyze->setEnabled(false); findCover->setEnabled(false);
         halt(); media.setSource(QUrl{}); wave=Wave{}; currentTrack=-1; title.clear(); sourceKind="Sin canción";
         nativeMode=false; positionBase=0; probe.open(QString{}); play->setEnabled(false); seek->setEnabled(false); seek->setValue(0);
         currentInfo=TrackInfo{}; cover->clear(); cover->setText("♪"); credits->setText("Artista, álbum y compositor cuando el archivo incluya etiquetas"); applyTheme(themes->currentIndex());
@@ -592,6 +686,14 @@ int main(int argc, char** argv) {
         clearList->click();
         qInfo()<<"Multiple removal, active track preservation, clear, re-add and themes verified";
         QTimer::singleShot(0,&window,[&] { app.exit(0); });
+    }
+    if(app.arguments().contains("--search-cover")) {
+        const int index=app.arguments().indexOf("--search-cover");
+        const QString term=app.arguments().mid(index+1).join(" ");
+        const auto candidates=searchItunesCovers(network,term);
+        if(candidates.isEmpty()) { qInfo()<<"Sin resultados de iTunes para"<<term; return 3; }
+        for(const auto& candidate:candidates) qInfo().noquote()<<candidate.collection<<"|"<<candidate.artist<<"|"<<candidate.date<<"|"<<hiResArtwork(candidate.artwork,600);
+        return 0;
     }
     if(app.arguments().contains("--render-analysis")) {
         const int index=app.arguments().indexOf("--render-analysis"); if(app.arguments().size()<index+3) return 2;
