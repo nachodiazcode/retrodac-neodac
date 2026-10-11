@@ -8,3 +8,5 @@ struct Wave {
     std::vector<char> pcm;
 };
 Wave readWave(const std::string& path);
+// Expands packed 24-bit PCM to 32-bit (left-justified) in place, setting bits to 32.
+void expandPacked24(Wave& wave);

@@ -152,3 +152,14 @@ Pruebas: etiquetas y portada integrada en WAV/FLAC/MP3, Unicode, portada de carp
 Fuentes del lector: https://taglib.org/api/classTagLib_1_1FileRef.html. TagLib 2.3.2 de Scott Wheeler y colaboradores, licencias LGPL/MPL incluidas en licenses/.
 
 Verificación del ZIP 0.11 descomprimido: interfaz nativa macOS, agrupación y filtros, portada, NeoDAC, controles de reproducción; auditoría de dependencias sin Homebrew externo y firma ad hoc verificada. Windows todavía pendiente de compilación.
+
+## Versión 0.14: ALAC, 24 bits, salida exclusiva y MusicKit
+
+- **ALAC (`.m4a`/`.alac`):** admitido en el selector y el arrastre; el motor nativo `ExtAudioFile` lo decodifica de forma incremental. `native_test archivo.wav archivo.m4a archivo.flac` verifica igualdad exacta de las muestras ALAC frente al mismo PCM16.
+- **WAV 24 bits:** `readWave` acepta PCM de 16, 24 y 32 bits. `expandPacked24` expande las muestras de 24 bits a 32 bits justificadas a la izquierda para la ruta PCM directa (QAudioFormat no tiene formato de 24 bits). Cubierto por `wav_test`.
+- **Salida exclusiva:** `DeviceHogGuard` solicita `kAudioDevicePropertyHogMode` (modo hog) sobre el dispositivo y lo libera al detener. Si otra app controla la salida o no es posible, se informa. Casilla «Salida exclusiva · modo hog» en el panel de ajustes. Solo macOS.
+- **MusicKit:** puente en Swift (`src/MusicKitBridge.swift`) compilado con `swiftc` y enlazado al binario. El botón «Apple Music · MusicKit» solicita autorización mediante `MusicAuthorization.request()`. No entrega PCM del catálogo ni promete salida exclusiva. Requiere macOS 12+.
+- **Ajuste de ventana:** la ventana se redimensiona y centra según `availableGeometry`, evitando quedar fuera en pantallas pequeñas.
+- **Corrección:** `--render-preview` capturaba `index` por referencia fuera de ámbito (stack-use-after-scope) y provocaba caída; ahora se captura por valor.
+
+El motor sigue siendo compartido salvo que se active la salida exclusiva; ni el ajuste de frecuencia ni el modo hog garantizan bit-perfect. Windows y Linux siguen pendientes.

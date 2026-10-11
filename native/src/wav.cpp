@@ -31,8 +31,19 @@ Wave readWave(const std::string& path) {
     }
     w.floating=encoding==3;
     if (!fmt || !data || w.pcm.empty() || w.rate<8000 || w.channels<1 || w.channels>8 ||
-        !((encoding==1 && (w.bits==16 || w.bits==32)) || (encoding==3 && w.bits==32)) ||
+        !((encoding==1 && (w.bits==16 || w.bits==24 || w.bits==32)) || (encoding==3 && w.bits==32)) ||
         align!=unsigned(w.channels*w.bits/8) || byteRate!=uint64_t(w.rate)*align || w.pcm.size()%align)
-        throw std::runtime_error("WAV no admitido. Usa PCM 16/32 bits o float 32 bits (sin formato extensible).");
+        throw std::runtime_error("WAV no admitido. Usa PCM 16/24/32 bits o float 32 bits (sin formato extensible).");
     return w;
+}
+void expandPacked24(Wave& wave) {
+    if(wave.floating || wave.bits!=24 || wave.pcm.empty()) return;
+    const size_t samples=wave.pcm.size()/3;
+    std::vector<char> expanded(samples*4);
+    for(size_t i=0;i<samples;++i) {
+        const unsigned char* in=reinterpret_cast<const unsigned char*>(wave.pcm.data())+i*3;
+        const uint32_t value=(uint32_t(in[0])<<8)|(uint32_t(in[1])<<16)|(uint32_t(in[2])<<24);
+        std::memcpy(expanded.data()+i*4,&value,4);
+    }
+    wave.pcm.swap(expanded); wave.bits=32;
 }

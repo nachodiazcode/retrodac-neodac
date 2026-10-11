@@ -32,3 +32,11 @@ public:
     QString request(const QByteArray& uid,int rate);
     void restore();
 };
+class DeviceHogGuard {
+    unsigned device=0;
+public:
+    ~DeviceHogGuard();
+    QString acquire(const QByteArray& uid);
+    void release();
+    bool held() const { return device!=0; }
+};

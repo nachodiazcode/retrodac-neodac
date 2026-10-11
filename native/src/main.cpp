@@ -10,7 +10,13 @@
 #include "probe.h"
 #include "spectral_dialog.h"
 #include "meter.h"
+#include <QScreen>
 #include <QTextStream>
+#include <QtConcurrent>
+#include <QFutureWatcher>
+#ifdef __APPLE__
+#include "MusicKitBridge.h"
+#endif
 #include <QLineEdit>
 #include <QScrollArea>
 #include <QSettings>
@@ -45,7 +51,7 @@
 int main(int argc, char** argv) {
     QApplication app(argc,argv);
     QApplication::setApplicationName("RetroDAC");
-    DropWindow window; window.setWindowTitle("RetroDAC · 0.13"); window.resize(760,910);
+    DropWindow window; window.setWindowTitle("RetroDAC · 0.14"); window.resize(760,910);
     const QString modernStyle=QString::fromUtf8(R"(
         QWidget{background:#11181c;color:#edf2ed;font-family:Arial;font-size:13px;}
         QLabel#brand{font-size:26px;font-weight:bold;color:#a9f5c2;}
@@ -75,7 +81,7 @@ int main(int argc, char** argv) {
     auto* layout=new QVBoxLayout(content); layout->setContentsMargins(24,20,24,20); layout->setSpacing(10);
     auto* heading=new QHBoxLayout;
     auto* brand=new QLabel("RetroDAC"); brand->setObjectName("brand"); heading->addWidget(brand); heading->addStretch();
-    auto* badge=new QLabel("LOCAL AUDIO  /  0.13"); badge->setObjectName("subtitle"); heading->addWidget(badge); layout->addLayout(heading);
+    auto* badge=new QLabel("LOCAL AUDIO  /  0.14"); badge->setObjectName("subtitle"); heading->addWidget(badge); layout->addLayout(heading);
     auto* themeRow=new QHBoxLayout; themeRow->addWidget(new QLabel("Tema"));
     auto* themes=new QComboBox; themes->addItems({"Menta · original","Winamp clásico","Ámbar · estudio","Claro · plata","NeoDAC · colores del álbum"}); themeRow->addWidget(themes,1); layout->addLayout(themeRow);
     auto* subtitle=new QLabel("Dale espacio a tu música."); subtitle->setObjectName("subtitle"); layout->addWidget(subtitle);
@@ -84,7 +90,7 @@ int main(int argc, char** argv) {
     auto* titleStack=new QVBoxLayout; coverRow->addLayout(titleStack,1); layout->addLayout(coverRow);
     auto* display=new QLabel("Arrastra tus canciones para empezar"); display->setObjectName("display"); display->setTextFormat(Qt::PlainText); display->setWordWrap(true); titleStack->addWidget(display);
     auto* credits=new QLabel("Artista, álbum y compositor cuando el archivo incluya etiquetas"); credits->setTextFormat(Qt::PlainText); credits->setWordWrap(true); credits->setObjectName("subtitle"); titleStack->addWidget(credits);
-    auto* info=new QLabel("MP3, FLAC y WAV · reproducción sin efectos añadidos"); info->setWordWrap(true); info->setObjectName("subtitle"); layout->addWidget(info);
+    auto* info=new QLabel("MP3, FLAC, ALAC y WAV · reproducción sin efectos añadidos"); info->setWordWrap(true); info->setObjectName("subtitle"); layout->addWidget(info);
     auto* seek=new QSlider(Qt::Horizontal); seek->setRange(0,1000); seek->setEnabled(false); seek->setToolTip("Arrastra para cambiar de posición"); layout->addWidget(seek);
     auto* timeline=new QHBoxLayout; auto* position=new QLabel("00:00 / 00:00"); auto* stateLabel=new QLabel("DETENIDO · sin efectos");
     position->setObjectName("subtitle"); stateLabel->setObjectName("subtitle"); timeline->addWidget(position); timeline->addStretch(); timeline->addWidget(stateLabel); layout->addLayout(timeline);
@@ -177,6 +183,24 @@ int main(int argc, char** argv) {
     QObject::connect(analyze,&QPushButton::clicked,[&] {
         if(currentTrack>=0 && currentTrack<playlist->count()) showSpectralAnalysis(&window,playlist->item(currentTrack)->data(Qt::UserRole).toString());
     });
+#ifdef __APPLE__
+    auto* appleMusic=new QPushButton("Apple Music · MusicKit"); layout->addWidget(appleMusic);
+    appleMusic->setToolTip("Solicita autorización de MusicKit. MusicKit no entrega PCM del catálogo a este motor.");
+    QObject::connect(appleMusic,&QPushButton::clicked,[&,appleMusic] {
+        appleMusic->setEnabled(false);
+        auto* watcher=new QFutureWatcher<QString>(&window);
+        QObject::connect(watcher,&QFutureWatcher<QString>::finished,[&,appleMusic,watcher] {
+            const QString text=watcher->result(); watcher->deleteLater(); appleMusic->setEnabled(true);
+            info->setText(text); QMessageBox::information(&window,"Apple Music · MusicKit",text);
+        });
+        watcher->setFuture(QtConcurrent::run([] {
+            const char* message=musickit_connect();
+            const QString text=QString::fromUtf8(message?message:"Apple Music: sin respuesta");
+            if(message) musickit_free(message);
+            return text;
+        }));
+    });
+#endif
     auto* details=new QPushButton("Mostrar diagnóstico y ajustes"); details->setCheckable(true); layout->addWidget(details);
     auto* autoRate=new QCheckBox("Ajustar frecuencia de la salida al archivo (macOS)"); autoRate->hide();
     autoRate->setToolTip("Puede afectar otras apps que usan esta salida. Intenta restaurar la frecuencia al detener.");
@@ -184,12 +208,18 @@ int main(int argc, char** argv) {
     autoRate->setEnabled(false);
 #endif
     layout->addWidget(autoRate);
+    auto* exclusive=new QCheckBox("Salida exclusiva · modo hog (macOS)"); exclusive->hide();
+    exclusive->setToolTip("Solicita a Core Audio el control exclusivo del dispositivo. Otra app puede bloquearlo; al detener se libera.");
+#ifndef __APPLE__
+    exclusive->setEnabled(false);
+#endif
+    layout->addWidget(exclusive);
     auto* diagnostics=new QLabel; diagnostics->setTextFormat(Qt::PlainText); diagnostics->setWordWrap(true); diagnostics->setTextInteractionFlags(Qt::TextSelectableByMouse);
     diagnostics->setMinimumHeight(215); diagnostics->setStyleSheet("background:#17262a;color:#bad9cc;padding:12px;border:1px solid #38584a;border-radius:8px;font-family:Menlo;font-size:11px;"); layout->addWidget(diagnostics); diagnostics->hide();
     auto* meterNote=new QLabel("Picos del archivo decodificado · no mide la salida analógica"); meterNote->setObjectName("subtitle"); meterNote->setWordWrap(true); layout->addWidget(meterNote); meterNote->hide();
     auto* saveReport=new QPushButton("Guardar diagnóstico"); layout->addWidget(saveReport); saveReport->hide();
     QObject::connect(details,&QPushButton::toggled,[&](bool expanded) {
-        diagnostics->setVisible(expanded); meterNote->setVisible(expanded); saveReport->setVisible(expanded); autoRate->setVisible(expanded);
+        diagnostics->setVisible(expanded); meterNote->setVisible(expanded); saveReport->setVisible(expanded); autoRate->setVisible(expanded); exclusive->setVisible(expanded);
         details->setText(expanded?"Ocultar diagnóstico y ajustes":"Mostrar diagnóstico y ajustes");
         content->adjustSize();
     });
@@ -264,7 +294,7 @@ int main(int argc, char** argv) {
     const auto savedOutput=settings.value("output").toByteArray();
     for(int i=0;i<devices.size();++i) if(devices[i].id()==savedOutput) outputs->setCurrentIndex(i);
     QElapsedTimer nativeClock; qint64 nativePlayed=0;
-    NativeStream native; DeviceRateGuard rateGuard; bool nativeMode=false; qint64 positionBase=0; QString rateStatus="Frecuencia automática apagada";
+    NativeStream native; DeviceRateGuard rateGuard; DeviceHogGuard hogGuard; bool nativeMode=false; qint64 positionBase=0; QString rateStatus="Frecuencia automática apagada"; QString exclusiveStatus="Salida exclusiva apagada";
     QBuffer buffer; std::unique_ptr<QAudioSink> sink; Wave wave; QString title;
     QAudioOutput mediaOutput; QMediaPlayer media; media.setAudioOutput(&mediaOutput);
     mediaOutput.setVolume(0.35); bool compressed=false;
@@ -277,17 +307,17 @@ int main(int argc, char** argv) {
                 .arg(device.description(),AudioProbe::device(device.id())).arg(preferred.sampleRate()).arg(preferred.bytesPerSample()*8).arg(preferred.channelCount());
         }
         diagnostics->setText(QString("DIAGNÓSTICO DE SEÑAL\n%1 · %2\n%3\n%4\nGanancia digital: %5 % · efectos de audio: apagados\nRuta: compartida · conversiones del sistema: no verificadas\nIntegridad bit-perfect y calidad analógica: no verificadas")
-            .arg(title.isEmpty()?"Sin canción":title,sourceKind,probe.source,deviceText).arg(volume->value())+"\n"+rateStatus+(nativeMode?QString("\nPrelectura: %1 ms · lecturas sin datos: %2 (no mide el DAC)").arg(native.bufferedMilliseconds()).arg(native.starvationCount()):QString{}));
+            .arg(title.isEmpty()?"Sin canción":title,sourceKind,probe.source,deviceText).arg(volume->value())+"\n"+rateStatus+"\n"+exclusiveStatus+(nativeMode?QString("\nPrelectura: %1 ms · lecturas sin datos: %2 (no mide el DAC)").arg(native.bufferedMilliseconds()).arg(native.starvationCount()):QString{}));
     };
     QObject::connect(saveReport,&QPushButton::clicked,[&] {
         updateDiagnostics(); const auto path=QFileDialog::getSaveFileName(&window,"Guardar diagnóstico", "RetroDAC-diagnostico.txt","Texto (*.txt)");
         if(path.isEmpty()) return; QFile file(path);
         if(!file.open(QIODevice::WriteOnly|QIODevice::Text)) { QMessageBox::warning(&window,"Diagnóstico",file.errorString()); return; }
-        QTextStream stream(&file); stream<<"RetroDAC 0.13\n"<<diagnostics->text()<<"\n";
+        QTextStream stream(&file); stream<<"RetroDAC 0.14\n"<<diagnostics->text()<<"\n";
     });
     updateDiagnostics();
     quint64 transportGeneration=0;
-    auto halt=[&] { nativeClock.invalidate(); nativePlayed=0; ++transportGeneration; stateLabel->setText("DETENIDO · sin efectos"); meter->setPeaks({0,0}); media.stop(); if(sink) sink->stop(); sink.reset(); rateGuard.restore(); buffer.close(); pause->setEnabled(false); stop->setEnabled(false); };
+    auto halt=[&] { nativeClock.invalidate(); nativePlayed=0; ++transportGeneration; stateLabel->setText("DETENIDO · sin efectos"); meter->setPeaks({0,0}); media.stop(); if(sink) sink->stop(); sink.reset(); rateGuard.restore(); hogGuard.release(); buffer.close(); pause->setEnabled(false); stop->setEnabled(false); };
     auto loadTrack=[&](const QString& path) -> bool {
         halt(); nativeMode=false; positionBase=0; compressed=false; wave=Wave{}; media.setSource(QUrl{}); play->setEnabled(false);
         seek->setEnabled(false); seek->setValue(0);
@@ -299,7 +329,7 @@ int main(int argc, char** argv) {
         credits->setText((currentInfo.artist.isEmpty()?"Artista sin etiqueta":currentInfo.artist)+" · "+(currentInfo.album.isEmpty()?"Álbum sin etiqueta":currentInfo.album)+"\n"+(currentInfo.composer.isEmpty()?"Compositor sin etiqueta":"Compositor: "+currentInfo.composer));
         applyTheme(themes->currentIndex());
         probe.open(path); const auto ext=QFileInfo(path).suffix().toUpper();
-        sourceKind=ext=="MP3"?"MP3 · compresión con pérdida":ext=="FLAC"?"FLAC · compresión sin pérdida":"WAV · PCM";
+        sourceKind=ext=="MP3"?"MP3 · compresión con pérdida":(ext=="FLAC"||ext=="M4A"||ext=="ALAC")?"FLAC/ALAC · compresión sin pérdida":"WAV · PCM";
         title=currentInfo.title; updateDiagnostics();
         meterNote->setText(probe.available()?"Picos del archivo decodificado antes del volumen · no mide el DAC":"Medición PCM no disponible en este backend · no mide el DAC");
 #ifdef __APPLE__
@@ -318,6 +348,7 @@ int main(int argc, char** argv) {
         }
         try {
             auto next=readWave(QFile::encodeName(path).toStdString());
+            expandPacked24(next);
             if(next.pcm.size()>size_t(std::numeric_limits<int>::max())) throw std::runtime_error("Archivo demasiado grande para este prototipo.");
             halt(); compressed=false; media.setSource(QUrl{}); wave=std::move(next); title=QFileInfo(path).fileName();
             buffer.setData(QByteArray(wave.pcm.data(),int(wave.pcm.size())));
@@ -352,7 +383,7 @@ int main(int argc, char** argv) {
         if(albumKeys.size()==1) groupValue->setCurrentIndex(groupValue->findData(*albumKeys.begin()));
     };
     QObject::connect(open,&QPushButton::clicked,[&] {
-        addTracks(QFileDialog::getOpenFileNames(&window,"Añadir canciones",{},"Audio (*.mp3 *.flac *.wav);;Todos los archivos (*)"));
+        addTracks(QFileDialog::getOpenFileNames(&window,"Añadir canciones",{},"Audio (*.mp3 *.flac *.wav *.m4a *.alac);;Todos los archivos (*)"));
     });
     QObject::connect(playlist,&QListWidget::itemDoubleClicked,[&](QListWidgetItem* item) { activate(playlist->row(item),true); });
     auto resetEmpty=[&] { analyze->setEnabled(false);
@@ -360,7 +391,7 @@ int main(int argc, char** argv) {
         nativeMode=false; positionBase=0; probe.open(QString{}); play->setEnabled(false); seek->setEnabled(false); seek->setValue(0);
         currentInfo=TrackInfo{}; cover->clear(); cover->setText("♪"); credits->setText("Artista, álbum y compositor cuando el archivo incluya etiquetas"); applyTheme(themes->currentIndex());
         display->setText("Arrastra tus canciones para empezar"); position->setText("00:00 / 00:00");
-        info->setText("MP3, FLAC y WAV · reproducción sin efectos añadidos"); updateDiagnostics();
+        info->setText("MP3, FLAC, ALAC y WAV · reproducción sin efectos añadidos"); updateDiagnostics();
     };
     auto updateList=[&] {
         playlistCount->setText(QString("Tu playlist · %1 %2").arg(playlist->count()).arg(playlist->count()==1?"canción":"canciones"));
@@ -425,6 +456,7 @@ int main(int argc, char** argv) {
             if(native.ended()) { native.seekMilliseconds(0); positionBase=0; }
             const auto device=devices.at(outputs->currentIndex()); const auto format=native.format();
             if(!device.isFormatSupported(format)) { info->setText("La salida no admite el PCM original. Elige otra salida; no se remuestrea silenciosamente."); return; }
+            exclusiveStatus=exclusive->isChecked()?hogGuard.acquire(device.id()):"Salida exclusiva apagada";
             rateStatus=autoRate->isChecked()?rateGuard.request(device.id(),format.sampleRate()):"Frecuencia automática apagada";
             sink=std::make_unique<QAudioSink>(device,format); sink->setBufferSize(format.bytesForDuration(100000));
             sink->setVolume(volume->value()/100.0); ++transportGeneration;
@@ -571,7 +603,7 @@ int main(int argc, char** argv) {
         addTracks({app.arguments().at(index+1)});
         if(app.arguments().contains("--albums")) groupBy->setCurrentIndex(1);
 
-        QTimer::singleShot(600,&window,[&] {
+        QTimer::singleShot(600,&window,[&,index] {
             meter->setPeaks(probe.peaks(100)); updateDiagnostics();
             const bool saved=window.grab().save(app.arguments().at(index+2)); app.exit(saved?0:1);
         });
@@ -584,6 +616,12 @@ int main(int argc, char** argv) {
         const bool playing=compressed?media.playbackState()==QMediaPlayer::PlayingState:(sink && sink->state()==QAudio::ActiveState);
         if(playing) pause->click(); else play->click();
     });
+    const QScreen* targetScreen=window.screen()?window.screen():QApplication::primaryScreen();
+    if(targetScreen) {
+        const QRect available=targetScreen->availableGeometry();
+        window.resize(std::min(760,std::max(320,available.width()-40)),std::min(910,std::max(360,available.height()-48)));
+        window.move(available.center()-QPoint(window.width()/2,window.height()/2));
+    }
     window.show(); const int result=app.exec();
     if(!testRun) { settings.setValue("theme",themes->currentIndex()); QStringList paths; for(int i=0;i<playlist->count();++i) paths<<playlist->item(i)->data(Qt::UserRole).toString(); settings.setValue("playlist",paths); }
     halt(); return result;

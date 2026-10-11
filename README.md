@@ -17,7 +17,7 @@ Configurar en Netlify `AUTH_USERNAME`, `AUTH_PASSWORD_SALT` (hex), `AUTH_PASSWOR
 Para publicar desde una copia nueva del repo, descargar primero el instalador de la release privada:
 
 ```sh
-gh release download v0.13 --repo nachodiazcode/retrodac-neodac --pattern 'RetroDAC-NeoDAC-0.13.zip' --dir site/public/downloads
+gh release download v0.14 --repo nachodiazcode/retrodac-neodac --pattern 'RetroDAC-NeoDAC-0.14.zip' --dir site/public/downloads
 npm test
 npm run build
 netlify link --id ccc80aa2-904b-473a-a68e-f9f709db0d51
@@ -30,7 +30,19 @@ El instalador no se guarda en Git: está en la release privada y en el deploy pr
 
 [Netlify Edge Functions](https://docs.netlify.com/build/edge-functions/api/) · [Rate limiting](https://docs.netlify.com/manage/security/secure-access-to-sites/rate-limiting/) · [TagLib](https://taglib.org/api/classTagLib_1_1FileRef.html).
 
-El software no certifica salida bit-perfect ni superioridad frente a otros reproductores. Windows no está validado; Apple Music no está integrado. Las canciones y bibliotecas personales no se suben al sitio.
+El software no certifica salida bit-perfect ni superioridad frente a otros reproductores. Windows no está validado. Apple Music puede autorizarse con MusicKit, pero el catálogo se reproduce dentro de la app de Apple Music: MusicKit no entrega PCM a este motor. Las canciones y bibliotecas personales no se suben al sitio.
+
+## 0.14: ALAC, 24 bits, salida exclusiva y ajuste de ventana
+
+- **ALAC:** se admiten archivos `.m4a`/`.alac`; el motor nativo macOS los decodifica sin pérdida mediante Core Audio. Verificado bit-exacto contra el mismo PCM16 en WAV y FLAC (prueba `native_test`).
+- **WAV de 24 bits:** el lector acepta PCM entero de 16, 24 y 32 bits y float de 32 bits. Para la ruta PCM directa, las muestras de 24 bits se expanden a 32 bits justificadas a la izquierda, porque QAudioFormat no expone un formato de 24 bits.
+- **Salida exclusiva (Core Audio hog mode):** la casilla «Salida exclusiva · modo hog» solicita el control exclusivo del dispositivo; se libera al detener. Si otra app lo controla, se informa sin forzarlo.
+- **Ajuste de frecuencia:** se conserva el control de frecuencia nominal del dispositivo y su restauración (0.6).
+- **Ajuste de ventana:** la ventana se redimensiona y centra según el área disponible de la pantalla; en pantallas pequeñas evita quedar fuera.
+- **Apple Music · MusicKit:** botón de autorización. Solicita permiso mediante MusicKit (puente en Swift). No promete PCM del catálogo, salida exclusiva ni reproducción dentro de este motor.
+- Corrección: `--render-preview` dejaba de funcionar por una captura por referencia de una variable fuera de ámbito (stack-use-after-scope), detectada con AddressSanitizer.
+
+No certifica bit-perfect ni calidad analógica; un FLAC/ALAC conserva sin pérdida lo que se codificó, incluso si la fuente ya era con pérdida. La calidad depende del archivo, la salida y los audífonos.
 
 ## 0.12: importar carpetas
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(RetroDAC VERSION 0.13.0 LANGUAGES CXX)
+project(RetroDAC VERSION 0.14.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(CTest)
@@ -23,6 +23,26 @@ if(BUILD_PLAYER)
   qt_add_executable(RetroDAC src/main.cpp src/spectral.cpp src/spectral_dialog.cpp src/catalog.cpp src/wav.cpp src/probe.cpp src/native_stream.cpp)
   target_link_libraries(RetroDAC PRIVATE Qt6::Widgets Qt6::Multimedia Qt6::Concurrent TagLib::tag)
   if(APPLE)
+    # MusicKit solo se expone en Swift. Compilamos el puente aparte con swiftc
+    # (invocado mediante xcrun para localizar el SDK) y lo enlazamos al binario C++.
+    find_program(XCRUN_EXECUTABLE xcrun REQUIRED)
+    execute_process(COMMAND ${XCRUN_EXECUTABLE} --sdk macosx --show-sdk-path OUTPUT_VARIABLE MACOS_SDK_PATH OUTPUT_STRIP_TRAILING_WHITESPACE)
+    execute_process(COMMAND ${XCRUN_EXECUTABLE} --sdk macosx --find swiftc OUTPUT_VARIABLE SWIFTC_EXECUTABLE OUTPUT_STRIP_TRAILING_WHITESPACE)
+    get_filename_component(SWIFTC_DIR "${SWIFTC_EXECUTABLE}" DIRECTORY)
+    get_filename_component(SWIFT_TOOLCHAIN_LIB "${SWIFTC_DIR}/../lib/swift/macosx" ABSOLUTE)
+    set(SWIFT_BRIDGE_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/MusicKitBridge.swift")
+    set(SWIFT_BRIDGE_OBJECT "${CMAKE_CURRENT_BINARY_DIR}/MusicKitBridge.o")
+    add_custom_command(OUTPUT "${SWIFT_BRIDGE_OBJECT}"
+      COMMAND ${XCRUN_EXECUTABLE} --sdk macosx ${SWIFTC_EXECUTABLE} -parse-as-library -emit-object -O
+              -module-name MusicKitBridge -target arm64-apple-macos12.0 -sdk "${MACOS_SDK_PATH}"
+              "${SWIFT_BRIDGE_SOURCE}" -o "${SWIFT_BRIDGE_OBJECT}"
+      DEPENDS "${SWIFT_BRIDGE_SOURCE}"
+      COMMENT "Compilando el puente MusicKit en Swift")
+    add_library(MusicKitBridge STATIC "${SWIFT_BRIDGE_OBJECT}")
+    set_target_properties(MusicKitBridge PROPERTIES LINKER_LANGUAGE CXX)
+    target_include_directories(MusicKitBridge INTERFACE src)
+    target_link_libraries(MusicKitBridge INTERFACE "-framework MusicKit" "-framework AppKit" "-L${SWIFT_TOOLCHAIN_LIB}" "-L/usr/lib/swift" "-Wl,-rpath,/usr/lib/swift")
+    target_link_libraries(RetroDAC PRIVATE MusicKitBridge)
     target_sources(RetroDAC PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/assets/RetroDAC.icns")
     set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/assets/RetroDAC.icns" PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
     set_target_properties(RetroDAC PROPERTIES MACOSX_BUNDLE_ICON_FILE "RetroDAC.icns")

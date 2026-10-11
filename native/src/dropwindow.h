@@ -12,7 +12,7 @@
 inline bool supportedTrack(const QString& path) {
     const QFileInfo file(path);
     const auto ext=file.suffix().toLower();
-    return file.isFile() && (ext=="mp3" || ext=="flac" || ext=="wav");
+    return file.isFile() && (ext=="mp3" || ext=="flac" || ext=="wav" || ext=="m4a" || ext=="alac");
 }
 inline QStringList expandAudioInputs(const QStringList& inputs) {
     QStringList result; QSet<QString> seen; QCollator order(QLocale("en_US")); order.setNumericMode(true); order.setCaseSensitivity(Qt::CaseInsensitive);

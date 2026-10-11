@@ -10,6 +10,7 @@
 #ifdef __APPLE__
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
+#include <unistd.h>
 #endif
 struct NativeStream::Impl {
     QAudioFormat format; qint64 frames=0; bool eof=false,stop=false;
@@ -161,4 +162,34 @@ void DeviceRateGuard::restore() {
     }
 #endif
     device=0; previous=0; requested=0;
+}
+DeviceHogGuard::~DeviceHogGuard(){release();}
+QString DeviceHogGuard::acquire(const QByteArray& uid) {
+    release();
+#ifdef __APPLE__
+    const auto candidate=deviceID(uid); if(!candidate) return "Salida exclusiva no disponible: dispositivo no identificado";
+    AudioObjectPropertyAddress address{kAudioDevicePropertyHogMode,kAudioObjectPropertyScopeGlobal,kAudioObjectPropertyElementMain};
+    if(!AudioObjectHasProperty(candidate,&address)) return "Esta salida no admite modo exclusivo";
+    pid_t owner=-1; UInt32 size=sizeof(owner);
+    if(AudioObjectGetPropertyData(candidate,&address,0,nullptr,&size,&owner)!=noErr) return "No se pudo leer el estado exclusivo";
+    if(owner==getpid()) { device=candidate; return "Salida exclusiva ya activa"; }
+    if(owner!=-1) return QString("Otra aplicación ya controla esta salida en exclusiva (PID %1)").arg(int(owner));
+    Boolean settable=false;
+    if(AudioObjectIsPropertySettable(candidate,&address,&settable)!=noErr || !settable) return "Esta salida no permite el modo exclusivo";
+    const pid_t self=getpid();
+    if(AudioObjectSetPropertyData(candidate,&address,0,nullptr,sizeof(self),&self)!=noErr) return "La salida rechazó el modo exclusivo";
+    device=candidate; return "Salida exclusiva activada: el sistema no debería remezclar";
+#else
+    Q_UNUSED(uid); return "Salida exclusiva pendiente en Windows";
+#endif
+}
+void DeviceHogGuard::release() {
+#ifdef __APPLE__
+    if(device) {
+        AudioObjectPropertyAddress address{kAudioDevicePropertyHogMode,kAudioObjectPropertyScopeGlobal,kAudioObjectPropertyElementMain};
+        pid_t owner=-1, free=-1; UInt32 size=sizeof(owner);
+        if(AudioObjectGetPropertyData(device,&address,0,nullptr,&size,&owner)==noErr && owner==getpid()) AudioObjectSetPropertyData(device,&address,0,nullptr,sizeof(free),&free);
+    }
+#endif
+    device=0;
 }

@@ -44,7 +44,7 @@ public:
 };
 }
 void showSpectralAnalysis(QWidget* parent,const QString& path,const QString& preview) {
-    auto* dialog=new QDialog(parent);dialog->setAttribute(Qt::WA_DeleteOnClose);dialog->setWindowTitle("RetroDAC 0.13 · Análisis de fuente");dialog->resize(880,780);
+    auto* dialog=new QDialog(parent);dialog->setAttribute(Qt::WA_DeleteOnClose);dialog->setWindowTitle("RetroDAC 0.14 · Análisis de fuente");dialog->resize(880,780);
     dialog->setStyleSheet("QDialog{background:#161b24;color:#e2e9f1;} QLabel{color:#e2e9f1;background:transparent;} QPushButton{background:#2d3e52;color:#e2e9f1;border:1px solid #536a86;border-radius:6px;padding:9px;} QTextEdit{background:#10141b;color:#d4deeb;border:1px solid #35455a;}");
     auto* layout=new QVBoxLayout(dialog);
     auto* title=new QLabel("Analizando: "+QFileInfo(path).fileName());title->setTextFormat(Qt::PlainText);title->setWordWrap(true);title->setStyleSheet("font-size:17px;font-weight:bold;");layout->addWidget(title);
